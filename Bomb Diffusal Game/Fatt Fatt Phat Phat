@@ -1,0 +1,172 @@
+from machine import Pin, PWM
+import neopixel
+import time
+
+#pinslol
+BUTTON_PIN = 14        # safer than GPIO 2
+BUZZER_PIN = 23
+RED_WIRE_PIN = 18
+BLUE_WIRE_PIN = 19
+NEOPIXEL_PIN = 4
+
+NUM_PIXELS = 16
+
+#hardware
+button = Pin(BUTTON_PIN, Pin.IN, Pin.PULL_UP)
+red_wire = Pin(RED_WIRE_PIN, Pin.IN, Pin.PULL_UP)
+blue_wire = Pin(BLUE_WIRE_PIN, Pin.IN, Pin.PULL_UP)
+
+buzzer = PWM(Pin(BUZZER_PIN))
+buzzer.duty(0)
+
+np = neopixel.NeoPixel(Pin(NEOPIXEL_PIN), NUM_PIXELS)
+
+#extra
+def clear_pixels():
+    for i in range(NUM_PIXELS):
+        np[i] = (0, 0, 0)
+    np.write()
+
+def set_red(count=None):
+    clear_pixels()
+    if count is None:
+        for i in range(NUM_PIXELS):
+            np[i] = (255, 0, 0)
+    else:
+        for i in range(count):
+            np[i] = (255, 0, 0)
+    np.write()
+
+def set_green():
+    for i in range(NUM_PIXELS):
+        np[i] = (0, 255, 0)
+    np.write()
+
+def beep(freq, duration):
+    buzzer.freq(freq)
+    buzzer.duty(512)
+    time.sleep(duration)
+    buzzer.duty(0)
+
+def wire_pulled():
+    return red_wire.value() == 1 or blue_wire.value() == 1
+
+#countdown/timer
+remaining = NUM_PIXELS
+fast_mode = False
+
+while remaining > 0:
+
+    if wire_pulled():
+        fast_mode = True
+        break
+
+    set_red(remaining)
+    beep(500, 0.2)
+
+    start = time.ticks_ms()
+    while time.ticks_diff(time.ticks_ms(), start) < 500:
+        if wire_pulled():
+            fast_mode = True
+            break
+        time.sleep(0.01)
+
+    if fast_mode:
+        break
+
+    remaining -= 1
+    
+    if remaining <= 0 and red_wire.value() == 0 and blue_wire.value() == 0:
+        import random  # make sure this is at the top of your file
+
+# Countdown finished naturally
+if remaining <= 0 and red_wire.value() == 0 and blue_wire.value() == 0:
+    print("YOU'RE OUT OF TIME!")
+
+    while True:
+        # random red/orange/yellow flicker
+        for i in range(NUM_PIXELS):
+            color = random.choice([
+                (255, 0, 0),      # red
+                (255, 80, 0),     # orange
+                (255, 150, 0)     # yellow
+            ])
+            np[i] = color
+        np.write()
+
+        # continuous buzzer beep
+        buzzer.freq(1500)
+        buzzer.duty(512)
+
+        time.sleep(0.05)  # short delay for flicker effect
+
+import random
+
+def check_button():
+    global press_count, last_button_state
+    current_state = button.value()
+    # detect new press (1 -> 0 transition)
+    if last_button_state == 1 and current_state == 0:
+        press_count += 1
+        print("Press:", press_count)
+        time.sleep(0.15)  # debounce
+    last_button_state = current_state
+
+
+if fast_mode:
+    press_count = 0
+    last_button_state = 1
+    sequence_repeat = 0  # counts how many times the 1-2-3 pattern has repeated
+
+    initial_speed = 0.4   # starting pause between beeps (fast pace)
+    min_speed = 0.1       # fastest allowed pause
+    max_cycles_before_flicker = 10  # after 10 full 1-2-3 sequences, start flicker mode
+
+    while press_count < 3:
+        sequence_repeat += 1
+
+        # --- check if we reached flicker mode ---
+        if sequence_repeat > max_cycles_before_flicker:
+            print("Flicker mode activated!")
+            while True:
+                for i in range(NUM_PIXELS):
+                    color = random.choice([
+                        (255, 0, 0),      # red
+                        (255, 80, 0),     # orange
+                        (255, 150, 0)     # yellow
+                    ])
+                    np[i] = color
+                np.write()
+                # continuous buzzer beep
+                buzzer.freq(1500)
+                buzzer.duty(512)
+                time.sleep(0.05)
+            break  # just in case
+
+        # calculate decreasing speed for accelerating beep pattern
+        speed_factor = max(min_speed, initial_speed - 0.05 * sequence_repeat)
+
+        # --- 1, 2, 3 pattern ---
+        for _ in range(3):
+            check_button()
+            set_red()
+            beep(2000, 0.08)          # short snappy beep
+            time.sleep(speed_factor)   # decreasing pause
+            clear_pixels()
+            time.sleep(speed_factor / 2)
+
+        # pause between pattern repeats
+        clear_pixels()
+        time.sleep(speed_factor * 1.5)
+
+    # AFTER 3 PRESSES (defused)
+    clear_pixels()
+    set_green()
+    buzzer.duty(0)
+
+    print("You defused it.....")
+    time.sleep(5)
+    print("Or did you?")
+
+    while True:
+        time.sleep(1)  # prevent CPU overload
